@@ -15,6 +15,12 @@ class PluginSkillTest(unittest.TestCase):
         self.assertTrue(0 < len(fm["description"]) <= 1024)
         self.assertNotIn(": ", fm["description"])  # would break real YAML parsers
 
+    def test_says_where_each_kind_of_lesson_belongs(self):
+        body = read(join(SKILL, "SKILL.md"))
+        section = body.split("## Where a lesson belongs", 1)[1].split("\n## ", 1)[0]
+        for place in ("skill", "CLAUDE.md", "AGENTS.md", "hook", "script"):
+            self.assertIn(place, section)
+
     def test_size_limits(self):
         self.assertLess(len(read(join(SKILL, "SKILL.md")).splitlines()), 500)
         for name in ("writing-skills.md", "template.md"):

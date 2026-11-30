@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-11-30
+
+### Added
+
+- The `skill-first` skill now says where each kind of lesson belongs: the
+  skill, the project's instructions, a hook, or a script next to the skill.
+
 ## [0.2.0] - 2026-11-19
 
 ### Changed

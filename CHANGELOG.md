@@ -2,6 +2,39 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-12
+
+### Changed
+
+- Renamed the methodology and plugin from **Skill-Driven Development** to
+  **Instruction-Driven Development (IDD)** to cover skills, scoped rules, and
+  task instructions rather than skills alone.
+- Split hook logic into a standalone stdlib core (`hooks/idd_core.py`),
+  shared orchestration (`hooks/idd_runtime.py`), and thin harness adapters
+  (`hooks/claude_hook.py` and `hooks/agy_hook.py`).
+- Replaced the `skill-first` skill with `skills/instruction-first/`, adding
+  the stop-and-co-author protocol (draft when facts exist, empty canvas when
+  facts are missing) and `canvas.md`, `writing-instructions.md`, and
+  `platforms.md`.
+- Moved this repository's own project skills to `.agents/skills/` with a
+  `.claude/skills` symlink for cross-tool discovery.
+
+### Added
+
+- Native **Antigravity (AGY)** plugin support: root `plugin.json`, root
+  `hooks.json`, bundled `rules/AGENTS.md`, and `hooks/agy_hook.py` using the
+  strict camelCase protojson hook contract (`SessionStart`, `PreInvocation`,
+  `PreToolUse`, `PostToolUse`, `Stop`).
+- `IDD-DRAFT` approval gate: unapproved drafts and canvases block code edits
+  until the user approves them and `IDD-DRAFT` is removed (`IDD-TODO`
+  continues to block `git commit` and `git push`).
+- Scoped rules and task instructions under `.agents/rules/`,
+  `.agents/instructions/`, `.claude/rules/`, and `.claude/instructions/`
+  (requiring `covers:`), activated when read with `Read` (Claude Code) or
+  `view_file` (Antigravity).
+- Cross-tool discovery across `.agents/` and `.claude/` with symlink
+  deduplication preferring `.agents/`.
+
 ## [0.2.1] - 2026-11-30
 
 ### Added

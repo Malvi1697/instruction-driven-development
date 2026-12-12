@@ -4,7 +4,7 @@ about: The plugin blocked something it should not have, or let something through
 labels: bug
 ---
 
-**Claude Code version** (`claude --version`):
+**Harness and version** (Claude Code or Antigravity):
 
 **Operating system:**
 

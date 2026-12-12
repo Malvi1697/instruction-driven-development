@@ -1,7 +1,7 @@
 {
-  "name": "skill-driven-development",
-  "version": "0.2.1",
-  "description": "Skill-first development: no file is changed unless a project skill for that kind of work exists and is in use.",
+  "name": "instruction-driven-development",
+  "version": "0.3.0",
+  "description": "Instruction-first development for Claude Code and Antigravity: no file is changed without an approved project instruction covering that work.",
   "author": {
     "name": "Jan Všetíček",
     "url": "https://github.com/Malvi1697"
@@ -9,5 +9,5 @@
   "homepage": "https://github.com/Malvi1697/skill-driven-development",
   "repository": "https://github.com/Malvi1697/skill-driven-development",
   "license": "MIT",
-  "keywords": ["skills", "workflow", "hooks", "methodology"]
+  "keywords": ["instructions", "skills", "rules", "workflow", "hooks", "methodology"]
 }

@@ -6,17 +6,17 @@ import sys
 import tempfile
 import unittest
 
-from helpers import PLUGIN_ROOT, VALID, RepoTestCase, join, write
+from helpers import PLUGIN_ROOT, VALID_RULE, VALID_SKILL, RepoTestCase, join, write
 
-SCRIPT = join(PLUGIN_ROOT, "hooks", "sdd.py")
+SCRIPT = join(PLUGIN_ROOT, "hooks", "claude_hook.py")
 
 
-class HookTest(RepoTestCase):
+class ClaudeHookTest(RepoTestCase):
     def setUp(self):
         super().setUp()
         self.data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.data, True)
-        write(self.repo, ".claude/skills/api/SKILL.md", VALID)
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL)
 
     def run_raw(self, stdin, **extra_env):
         env = dict(os.environ, CLAUDE_PLUGIN_DATA=self.data, **extra_env)
@@ -29,47 +29,104 @@ class HookTest(RepoTestCase):
         return self.run_raw(json.dumps(dict({"session_id": "s1", "cwd": self.repo}, **event)))
 
     def edit(self, path):
-        return self.send({"hook_event_name": "PreToolUse", "tool_name": "Edit",
-                         "tool_input": {"file_path": path}})
+        return self.send(
+            {"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": path}}
+        )
+
+    def read_file(self, path):
+        return self.send(
+            {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": path}}
+        )
 
     def bash(self, command, tool_use_id="t1"):
-        return self.send({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": tool_use_id,
-                         "tool_input": {"command": command}})
+        return self.send(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_use_id": tool_use_id,
+                "tool_input": {"command": command},
+            }
+        )
 
     def after_bash(self, tool_use_id="t1", failed=False):
-        return self.send({"hook_event_name": "PostToolUseFailure" if failed else "PostToolUse",
-                         "tool_name": "Bash", "tool_use_id": tool_use_id, "tool_input": {"command": "x"}})
+        return self.send(
+            {
+                "hook_event_name": "PostToolUseFailure" if failed else "PostToolUse",
+                "tool_name": "Bash",
+                "tool_use_id": tool_use_id,
+                "tool_input": {"command": "x"},
+            }
+        )
 
     def shell(self, action, failed=False):
-        """A shell command that does `action`: the hook before it, the action, the hook after it."""
         self.assertEqual(self.bash("some command")[0], 0)
         action()
         return self.after_bash(failed=failed)
 
     def invoke(self, name):
-        return self.send({"hook_event_name": "PostToolUse", "tool_name": "Skill",
-                         "tool_input": {"skill": name}})
+        return self.send(
+            {"hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": {"skill": name}}
+        )
 
     def stop(self, active=False):
         return self.send({"hook_event_name": "Stop", "stop_hook_active": active})
 
-    def test_edit_denied_without_skill(self):
-        code, out, err = self.edit(join(self.repo, "src/a.py"))
+    def test_edit_denied_without_instruction(self):
+        code, _, err = self.edit(join(self.repo, "src/a.py"))
         self.assertEqual(code, 2)
-        self.assertIn("no project skill is in use", err)
+        self.assertIn("no approved project instruction is in use", err)
+        self.assertIn("canvas", err)
 
-    def test_relative_path_denied_without_skill(self):
+    def test_relative_path_denied_without_instruction(self):
         self.assertEqual(self.edit("src/a.py")[0], 2)
 
-    def test_skill_files_always_editable(self):
-        self.assertEqual(self.edit(join(self.repo, ".claude/skills/new/SKILL.md"))[0], 0)
+    def test_instruction_files_always_editable(self):
+        for rel in (
+            ".agents/skills/new/SKILL.md",
+            ".agents/rules/api.md",
+            ".claude/skills/new/SKILL.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+        ):
+            self.assertEqual(self.edit(join(self.repo, rel))[0], 0, rel)
 
-    def test_edit_allowed_after_project_skill(self):
+    def test_edit_allowed_after_approved_skill(self):
         self.invoke("api")
         self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 0)
 
+    def test_draft_skill_denies_edit_until_approved(self):
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "\nIDD-DRAFT\n")
+        self.invoke("api")
+        code, _, err = self.edit(join(self.repo, "src/a.py"))
+        self.assertEqual(code, 2)
+        self.assertIn("IDD-DRAFT", err)
+        self.assertIn("approval", err)
+        # User approves -> IDD-DRAFT removed -> edit immediately allowed
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL)
+        self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 0)
+
+    def test_reading_scoped_rule_unlocks_only_its_files(self):
+        rule = write(self.repo, ".agents/rules/api.md", VALID_RULE)
+        self.read_file(rule)
+        self.assertEqual(self.edit(join(self.repo, "src/api/users.py"))[0], 0)
+        code, _, err = self.edit(join(self.repo, "src/web/app.py"))
+        self.assertEqual(code, 2)
+        self.assertIn("not covered", err)
+
+    def test_reading_root_agents_md_does_not_unlock(self):
+        root_rules = write(self.repo, "AGENTS.md", "# Project rules\n")
+        self.read_file(root_rules)
+        self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 2)
+
+    def test_draft_scoped_rule_blocks_edit(self):
+        rule = write(self.repo, ".agents/rules/api.md", VALID_RULE + "\nIDD-DRAFT\n")
+        self.read_file(rule)
+        code, _, err = self.edit(join(self.repo, "src/api/users.py"))
+        self.assertEqual(code, 2)
+        self.assertIn("IDD-DRAFT", err)
+
     def test_plugin_and_unknown_skills_do_not_unlock(self):
-        self.invoke("some-plugin:helper")
+        self.invoke("instruction-driven-development:instruction-first")
         self.invoke("missing")
         self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 2)
 
@@ -78,25 +135,36 @@ class HookTest(RepoTestCase):
         self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 0)
 
     def test_notebook_edit_gated(self):
-        code, _, _ = self.send({"hook_event_name": "PreToolUse", "tool_name": "NotebookEdit",
-                               "tool_input": {"notebook_path": join(self.repo, "n.ipynb")}})
+        code, _, _ = self.send(
+            {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "NotebookEdit",
+                "tool_input": {"notebook_path": join(self.repo, "n.ipynb")},
+            }
+        )
         self.assertEqual(code, 2)
 
     def test_file_outside_any_repo_not_gated(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(self.edit(join(d, "a.txt"))[0], 0)
 
-    def test_skill_does_not_unlock_other_repo(self):
+    def test_instruction_does_not_unlock_other_repo(self):
         other = self.make_repo()
         self.invoke("api")
         self.assertEqual(self.edit(join(other, "a.py"))[0], 2)
 
     def test_shell_command_is_never_refused_before_it_runs(self):
-        for command in ("rm -rf build", "curl -s x > /tmp/out.json", "mkdir -p /tmp/probe", "ls -la",
-                        "cat <<EOF\na -> b\nEOF", "[[ $a > $b ]]"):
+        for command in (
+            "rm -rf build",
+            "curl -s x > /tmp/out.json",
+            "mkdir -p /tmp/probe",
+            "ls -la",
+            "cat <<EOF\na -> b\nEOF",
+            "[[ $a > $b ]]",
+        ):
             self.assertEqual(self.bash(command)[0], 0, command)
 
-    def test_shell_change_without_skill_is_reported_and_blocks_commit(self):
+    def test_shell_change_without_instruction_is_reported_and_blocks_commit(self):
         code, out, _ = self.shell(lambda: write(self.repo, "src/a.py", "x"))
         self.assertEqual(code, 0)
         decision = json.loads(out)
@@ -131,10 +199,12 @@ class HookTest(RepoTestCase):
         self.assertEqual(self.shell(lambda: None)[1].strip(), "")
         self.assertEqual(self.bash("git commit -m x", "t2")[0], 0)
 
-    def test_shell_change_to_skill_files_is_silent(self):
-        self.assertEqual(self.shell(lambda: write(self.repo, ".claude/skills/new/SKILL.md", VALID))[1].strip(), "")
+    def test_shell_change_to_instruction_files_is_silent(self):
+        self.assertEqual(
+            self.shell(lambda: write(self.repo, ".agents/skills/new/SKILL.md", VALID_SKILL))[1].strip(), ""
+        )
 
-    def test_shell_change_with_skill_in_use_asks_for_review(self):
+    def test_shell_change_with_instruction_in_use_asks_for_review(self):
         self.invoke("api")
         self.assertEqual(self.shell(lambda: write(self.repo, "src/a.py", "x"))[1].strip(), "")
         self.assertEqual(json.loads(self.stop()[1])["decision"], "block")
@@ -144,8 +214,11 @@ class HookTest(RepoTestCase):
         self.assertEqual((code, out.strip()), (0, ""))
 
     def test_skill_with_covers_unlocks_only_its_files(self):
-        write(self.repo, ".claude/skills/docs/SKILL.md",
-              "---\nname: docs\ndescription: Use when editing docs.\nmetadata:\n  covers: docs/**, *.md\n---\n")
+        write(
+            self.repo,
+            ".claude/skills/docs/SKILL.md",
+            "---\nname: docs\ndescription: Use when editing docs.\nmetadata:\n  covers: docs/**, *.md\n---\n",
+        )
         self.invoke("docs")
         self.assertEqual(self.edit(join(self.repo, "docs/guide.txt"))[0], 0)
         self.assertEqual(self.edit(join(self.repo, "README.md"))[0], 0)
@@ -155,40 +228,55 @@ class HookTest(RepoTestCase):
         self.assertIn("docs", err)
         _, out, _ = self.shell(lambda: write(self.repo, "src/b.py", "x"))
         self.assertIn("src/b.py", json.loads(out)["reason"])
-        self.invoke("api")  # no covers: unlocks everything
+        self.invoke("api")
         self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 0)
         self.assertEqual(self.bash("git commit -m x", "t2")[0], 0)
 
     def test_ignored_nested_skill_unlocks_from_its_directory(self):
         write(self.repo, ".gitignore", ".claude/\n")
-        write(self.repo, "pkg/.claude/skills/ui/SKILL.md", VALID.replace("name: api", "name: ui"))
+        write(self.repo, "pkg/.claude/skills/ui/SKILL.md", VALID_SKILL.replace("name: api", "name: ui"))
         pkg = join(self.repo, "pkg")
-        self.send({"hook_event_name": "PostToolUse", "tool_name": "Skill", "cwd": pkg,
-                   "tool_input": {"skill": "ui"}})
-        self.assertEqual(self.send({"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": pkg,
-                                    "tool_input": {"file_path": join(pkg, "src/a.py")}})[0], 0)
+        self.send(
+            {"hook_event_name": "PostToolUse", "tool_name": "Skill", "cwd": pkg, "tool_input": {"skill": "ui"}}
+        )
+        self.assertEqual(
+            self.send(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Edit",
+                    "cwd": pkg,
+                    "tool_input": {"file_path": join(pkg, "src/a.py")},
+                }
+            )[0],
+            0,
+        )
 
     def test_lint_command(self):
-        core = join(PLUGIN_ROOT, "hooks", "sdd_core.py")
+        core = join(PLUGIN_ROOT, "hooks", "idd_core.py")
         ok = subprocess.run([sys.executable, core, "lint", self.repo], capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertIn("1 project skill(s) complete", ok.stdout)
-        write(self.repo, ".claude/skills/api/SKILL.md", VALID + "SDD-TODO\n")
+        self.assertIn("1 project instruction(s) complete", ok.stdout)
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "IDD-TODO\n")
         bad = subprocess.run([sys.executable, core, "lint", self.repo], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
-        self.assertIn(".claude/skills/api: SKILL.md: still contains SDD-TODO", bad.stdout)
+        self.assertIn(".agents/skills/api: SKILL.md: still contains IDD-TODO", bad.stdout)
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(subprocess.run([sys.executable, core, "lint", d], capture_output=True).returncode, 2)
 
-    def test_commit_denied_while_marker_remains(self):
-        write(self.repo, ".claude/skills/api/SKILL.md", VALID + "SDD-TODO\n")
+    def test_commit_denied_while_markers_remain(self):
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "IDD-TODO\n")
         self.invoke("api")
         code, _, err = self.bash("git commit -m x")
         self.assertEqual(code, 2)
         self.assertIn("api", err)
-        self.assertIn("SDD-TODO", err)
+        self.assertIn("IDD-TODO", err)
 
-    def test_commit_allowed_when_skills_complete(self):
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "IDD-DRAFT\n")
+        code, _, err = self.bash("git commit -m x", "t2")
+        self.assertEqual(code, 2)
+        self.assertIn("IDD-DRAFT", err)
+
+    def test_commit_allowed_when_instructions_complete(self):
         self.assertEqual(self.bash("git commit -m x")[0], 0)
 
     def test_stop_blocks_once_after_edit(self):
@@ -208,37 +296,46 @@ class HookTest(RepoTestCase):
         self.assertEqual(self.stop(active=True)[1].strip(), "")
 
     def test_stop_lists_remaining_markers(self):
-        write(self.repo, ".claude/skills/api/SKILL.md", VALID + "SDD-TODO\n")
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "IDD-TODO\n")
         self.invoke("api")
         self.edit(join(self.repo, "src/a.py"))
         reason = json.loads(self.stop()[1])["reason"]
-        self.assertIn("(SDD-TODO): api", reason)
+        self.assertIn("IDD-TODO", reason)
+        self.assertIn("api", reason)
 
     def test_session_start_injects_context_and_creates_directory(self):
-        repo = self.make_repo()  # no .claude/skills
+        repo = self.make_repo()
         code, out, _ = self.send({"hook_event_name": "SessionStart", "source": "startup", "cwd": repo})
+        self.assertEqual(code, 0)
         self.assertTrue(os.path.isdir(join(repo, ".claude/skills")))
         output = json.loads(out)["hookSpecificOutput"]
-        self.assertIn("Skill-Driven Development is active", output["additionalContext"])
+        self.assertIn("Instruction-Driven Development is active", output["additionalContext"])
         self.assertIs(output["reloadSkills"], True)
 
     def test_session_start_does_not_reload_when_directory_exists(self):
+        os.makedirs(join(self.repo, ".claude/skills"), exist_ok=True)
         _, out, _ = self.send({"hook_event_name": "SessionStart", "source": "startup"})
         self.assertNotIn("reloadSkills", json.loads(out)["hookSpecificOutput"])
 
-    def test_session_start_after_compaction_lists_skills(self):
+    def test_session_start_after_compaction_lists_instructions(self):
         self.invoke("api")
         _, out, _ = self.send({"hook_event_name": "SessionStart", "source": "compact"})
-        self.assertIn("Skills in use before compaction: api",
-                      json.loads(out)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn(
+            "Instructions in use before compaction: api",
+            json.loads(out)["hookSpecificOutput"]["additionalContext"],
+        )
 
     def test_nothing_happens_outside_git(self):
         with tempfile.TemporaryDirectory() as d:
             code, out, _ = self.send({"hook_event_name": "SessionStart", "source": "startup", "cwd": d})
             self.assertEqual((code, out.strip()), (0, ""))
             self.assertEqual(os.listdir(d), [])
-            self.assertEqual(self.send({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": d,
-                                       "tool_input": {"command": "rm x"}})[0], 0)
+            self.assertEqual(
+                self.send(
+                    {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": d, "tool_input": {"command": "rm x"}}
+                )[0],
+                0,
+            )
 
     def test_gate_fails_closed(self):
         for stdin in ("", "{not json", json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit"})):
@@ -247,18 +344,26 @@ class HookTest(RepoTestCase):
             self.assertIn("the hook failed", err)
 
     def test_gitignored_skill_unlocks(self):
-        write(self.repo, ".gitignore", ".claude/\n")
+        write(self.repo, ".gitignore", ".agents/\n")
         self.invoke("api")
         self.assertEqual(self.edit(join(self.repo, "src/a.py"))[0], 0)
 
     def test_multiline_commit_is_gated(self):
-        write(self.repo, ".claude/skills/api/SKILL.md", VALID + "SDD-TODO\n")
+        write(self.repo, ".agents/skills/api/SKILL.md", VALID_SKILL + "IDD-TODO\n")
         self.assertEqual(self.bash("git add .\ngit commit -m x")[0], 2)
 
     def test_git_failure_denies_edits_and_commits_but_never_other_commands(self):
         def event(tool, tool_input):
-            return json.dumps({"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": self.repo,
-                               "tool_name": tool, "tool_input": tool_input})
+            return json.dumps(
+                {
+                    "hook_event_name": "PreToolUse",
+                    "session_id": "s1",
+                    "cwd": self.repo,
+                    "tool_name": tool,
+                    "tool_input": tool_input,
+                }
+            )
+
         broken = {"PATH": "/nonexistent"}
         code, _, err = self.run_raw(event("Write", {"file_path": join(self.repo, "a.py")}), **broken)
         self.assertEqual(code, 2)
@@ -268,16 +373,18 @@ class HookTest(RepoTestCase):
         self.assertEqual(self.run_raw(event("Bash", {"command": "ls -la"}), **broken)[0], 0)
 
     def test_other_events_never_block_on_bad_input(self):
-        code, out, _ = self.run_raw(json.dumps({"hook_event_name": "Stop"}))  # no session_id, no cwd
+        code, out, _ = self.run_raw(json.dumps({"hook_event_name": "Stop"}))
         self.assertEqual((code, out.strip()), (0, ""))
 
     def test_hooks_json_registers_events(self):
         with open(join(PLUGIN_ROOT, "hooks/hooks.json"), encoding="utf-8") as f:
             cfg = json.load(f)["hooks"]
-        self.assertEqual(sorted(cfg), ["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart",
-                                       "Stop", "UserPromptExpansion"])
+        self.assertEqual(
+            sorted(cfg),
+            ["PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart", "Stop", "UserPromptExpansion"],
+        )
         self.assertEqual(cfg["PreToolUse"][0]["matcher"], "Edit|Write|NotebookEdit|Bash")
-        self.assertEqual(cfg["PostToolUse"][0]["matcher"], "Skill|Bash")
+        self.assertEqual(cfg["PostToolUse"][0]["matcher"], "Skill|Read|Bash")
         self.assertEqual(cfg["PostToolUseFailure"][0]["matcher"], "Bash")
 
 

@@ -10,4 +10,4 @@ labels: enhancement
 
 **Does it keep the rule without exemptions?**
 
-<!-- Changes that let work happen without a skill will be declined. -->
+<!-- Changes that let work happen without an approved instruction will be declined. -->

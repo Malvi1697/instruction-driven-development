@@ -3,7 +3,8 @@
 Thanks for wanting to help.
 
 - **Found a bug?** Open an issue with the bug report template. Include your
-  Claude Code version and the message the hook printed.
+  harness (Claude Code or Antigravity), its version, and the message the
+  hook printed.
 - **Want to propose a change?** Open an issue first and describe the problem
   it solves. Changes that add an exemption from the rule will be declined;
   see "What will not be accepted" in [AGENTS.md](AGENTS.md).

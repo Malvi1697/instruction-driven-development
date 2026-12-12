@@ -11,7 +11,15 @@ sys.path.insert(0, os.path.join(PLUGIN_ROOT, "hooks"))
 
 join = os.path.join
 
-VALID = "---\nname: api\ndescription: Use when changing the HTTP API layer.\n---\n\n# API\n"
+VALID_SKILL = "---\nname: api\ndescription: Use when changing the HTTP API layer.\n---\n\n# API\n"
+VALID_RULE = (
+    "---\n"
+    "name: api-rules\n"
+    "description: Rules for HTTP API handlers.\n"
+    "covers: src/api/**\n"
+    "---\n\n"
+    "# API rules\n"
+)
 
 
 def write(root, relpath, text):

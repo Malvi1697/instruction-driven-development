@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "skill-driven-development",
-  "description": "Skill-first development for Claude Code.",
+  "name": "instruction-driven-development",
+  "description": "Instruction-first development for Claude Code and Antigravity.",
   "owner": {
     "name": "Jan Všetíček",
     "url": "https://github.com/Malvi1697"
   },
   "plugins": [
     {
-      "name": "skill-driven-development",
-      "description": "Skill-first development: no file is changed unless a project skill for that kind of work exists and is in use.",
+      "name": "instruction-driven-development",
+      "description": "Instruction-first development: no project file is changed without an approved project instruction covering that work.",
       "source": "./",
       "category": "productivity"
     }

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\""
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\""
           }
         ]
       }
@@ -26,31 +26,31 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v python3 >/dev/null 2>&1 || { echo \"Skill-Driven Development: python3 is required, so the change is blocked.\" >&2; exit 2; }; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\" || exit 2"
+            "command": "command -v python3 >/dev/null 2>&1 || { echo \"Instruction-Driven Development: python3 is required, so the change is blocked.\" >&2; exit 2; }; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\" || exit 2"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
+        "matcher": "Skill|Read|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\""
           }
-        ],
-        "matcher": "Skill|Bash"
+        ]
       }
     ],
     "PostToolUseFailure": [
       {
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\""
           }
-        ],
-        "matcher": "Bash"
+        ]
       }
     ],
     "Stop": [
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/sdd.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/claude_hook.py\""
           }
         ]
       }
